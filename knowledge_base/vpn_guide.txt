@@ -1,0 +1,7 @@
+VPN Connection Issues
+1. Check that your internet connection is working.
+2. Close the VPN client completely and reopen it.
+3. Sign in again with your company username and password.
+4. If the error says "authentication failed", reset your password on the company portal.
+5. If it still fails, restart your laptop and try again.
+6. If none of these work, raise a ticket with the IT helpdesk.

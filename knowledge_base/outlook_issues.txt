@@ -1,0 +1,7 @@
+Outlook Not Syncing
+1. Check that Outlook shows "Connected" at the bottom status bar.
+2. Click Send/Receive and then Update Folder.
+3. Close Outlook and reopen it.
+4. If the problem continues, start Outlook in safe mode by running: outlook.exe /safe
+5. Repair the Outlook profile from Control Panel > Mail > Show Profiles.
+6. If emails still do not sync, raise a ticket with the IT helpdesk.

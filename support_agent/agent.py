@@ -1,3 +1,4 @@
+from pathlib import Path
 from google.adk.agents import Agent
 
 # ---------- Sample data (stands in for a real ticketing system) ----------
@@ -72,10 +73,48 @@ def create_ticket(issue_summary: str, priority: str) -> dict:
     return {"status": "success", "ticket_id": new_id, "priority": priority}
 
 
+# ---------- RAG: Knowledge Base Search Tool ----------
+AGENT_DIR = Path(__file__).resolve().parent
+KB_LOCATIONS = [AGENT_DIR / "knowledge_base", AGENT_DIR.parent / "knowledge_base"]
+
+def search_knowledge_base(query: str) -> dict:
+    """Searches the company IT knowledge base for help articles about the user's issue.
+    Use this tool FIRST for any how-to or troubleshooting question
+    (for example VPN, password reset, or Outlook problems).
+
+    Args:
+        query: The user's issue in a few words, e.g. "vpn not connecting".
+
+    Returns:
+        A dict with a status and the best matching article(s).
+    """
+    kb_dir = next((p for p in KB_LOCATIONS if p.is_dir()), None)
+    if kb_dir is None:
+        return {"status": "error", "message": "Knowledge base folder not found."}
+
+    words = [w for w in query.lower().split() if len(w) > 2]
+    results = []
+
+    for file in kb_dir.glob("*.txt"):
+        text = file.read_text(encoding="utf-8")
+        searchable = (file.stem.replace("_", " ") + " " + text).lower()
+        score = sum(searchable.count(w) for w in words)
+        if score > 0:
+            results.append((score, file.name, text))
+
+    if not results:
+        return {"status": "not_found",
+                "message": "No matching article found in the knowledge base."}
+
+    results.sort(reverse=True)
+    top_articles = [{"source": name, "content": text} for _, name, text in results[:2]]
+    return {"status": "success", "articles": top_articles}
+
+
 # ---------- The agent ----------
 root_agent = Agent(
     name="support_agent",
-    model="gemini-3.5-flash",
+    model="gemini-3.8-flash",
     description="IT helpdesk assistant for Microsoft 365 issues.",
     instruction=(
         "You are a friendly IT helpdesk assistant for Microsoft 365 users.\n"
@@ -88,5 +127,5 @@ root_agent = Agent(
         "4. Never invent ticket IDs or statuses. Only use what the tools return.\n"
         "5. Keep answers short and simple."
     ),
-    tools=[check_ticket_status, get_troubleshooting_steps, create_ticket],
+    tools=[check_ticket_status, get_troubleshooting_steps, create_ticket,search_knowledge_base],
 )
