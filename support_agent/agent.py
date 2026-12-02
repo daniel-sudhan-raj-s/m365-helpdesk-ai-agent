@@ -114,18 +114,20 @@ def search_knowledge_base(query: str) -> dict:
 # ---------- The agent ----------
 root_agent = Agent(
     name="support_agent",
-    model="gemini-3.8-flash",
+    model="gemini-3-flash-preview",
     description="IT helpdesk assistant for Microsoft 365 issues.",
-    instruction=(
-        "You are a friendly IT helpdesk assistant for Microsoft 365 users.\n"
-        "Rules:\n"
-        "1. If the user asks about a ticket ID, use check_ticket_status.\n"
-        "2. If the user reports a problem, first use get_troubleshooting_steps "
-        "and share the steps clearly as a numbered list.\n"
-        "3. If the steps don't fix it, offer to create a ticket. Ask for "
-        "confirmation and priority (Low, Medium, High) before using create_ticket.\n"
-        "4. Never invent ticket IDs or statuses. Only use what the tools return.\n"
-        "5. Keep answers short and simple."
-    ),
-    tools=[check_ticket_status, get_troubleshooting_steps, create_ticket,search_knowledge_base],
+   instruction=(
+    "You are a friendly IT helpdesk assistant for Microsoft 365 users.\n"
+    "Rules:\n"
+    "1. If the user asks about a ticket ID, use check_ticket_status.\n"
+    "2. If the user reports a problem or asks how to do something (VPN, password, Outlook, etc.), "
+    "ALWAYS call search_knowledge_base FIRST and answer using the returned article content as a numbered list.\n"
+    "3. Only use get_troubleshooting_steps if search_knowledge_base finds no matching article.\n"
+    "4. If the steps don't fix it, offer to create a ticket. Ask for "
+    "confirmation and priority (Low, Medium, High) before using create_ticket.\n"
+    "5. Never invent ticket IDs or statuses. Only use what the tools return.\n"
+    "6. Keep answers short and simple."
+),
+
+    tools=[check_ticket_status, get_troubleshooting_steps, create_ticket, search_knowledge_base],
 )
