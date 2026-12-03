@@ -1,6 +1,6 @@
 # M365 Helpdesk AI Agent
 
-An AI-powered IT helpdesk agent built with Python, Google ADK, and Gemini.
+AI IT helpdesk agent using Google ADK,Gemini and RAG
 
 The project demonstrates how an AI agent can troubleshoot Microsoft 365 issues, call Python tools, create support tickets, and retrieve ticket status.
 
