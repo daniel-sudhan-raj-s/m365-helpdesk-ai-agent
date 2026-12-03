@@ -114,7 +114,7 @@ def search_knowledge_base(query: str) -> dict:
 # ---------- The agent ----------
 root_agent = Agent(
     name="support_agent",
-    model="gemini-3-flash-preview",
+    model="gemini-3.5-flash-lite",
     description="IT helpdesk assistant for Microsoft 365 issues.",
    instruction=(
     "You are a friendly IT helpdesk assistant for Microsoft 365 users.\n"

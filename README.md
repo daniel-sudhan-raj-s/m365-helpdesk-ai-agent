@@ -73,3 +73,30 @@ m365-helpdesk-ai-agent/
 ├── requirements.txt
 └── README.md
 ```
+
+## Test Results
+
+### VPN question answered from the knowledge base
+
+![VPN test](screenshots/rag_vpn.png)
+
+
+### Password reset
+
+![Password test](screenshots/rag_password.png)
+
+### Outlook sync
+
+![Outlook test](screenshots/rag_outlook.png)
+
+### Ticket status lookup
+
+![Ticket status test](screenshots/ticket_status.png)
+
+### Fallback when no document matches
+
+![Fallback test](screenshots/fallback_teams.png)
+
+### Ticket creation with confirmation
+
+![Create ticket test](screenshots/create_ticket.png)
