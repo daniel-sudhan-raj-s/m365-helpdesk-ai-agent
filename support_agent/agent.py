@@ -1,3 +1,4 @@
+import chromadb
 from pathlib import Path
 from google.adk.agents import Agent
 
@@ -77,7 +78,7 @@ def create_ticket(issue_summary: str, priority: str) -> dict:
 AGENT_DIR = Path(__file__).resolve().parent
 KB_LOCATIONS = [AGENT_DIR / "knowledge_base", AGENT_DIR.parent / "knowledge_base"]
 
-def search_knowledge_base(query: str) -> dict:
+def search_knowledge_base_keyword(query: str) -> dict:
     """Searches the company IT knowledge base for help articles about the user's issue.
     Use this tool FIRST for any how-to or troubleshooting question
     (for example VPN, password reset, or Outlook problems).
@@ -109,6 +110,61 @@ def search_knowledge_base(query: str) -> dict:
     results.sort(reverse=True)
     top_articles = [{"source": name, "content": text} for _, name, text in results[:2]]
     return {"status": "success", "articles": top_articles}
+
+
+# ---------- RAG v2: semantic search with Chroma ----------
+_collection = None
+MAX_DISTANCE = 1.5  # placeholder, we tune this after testing
+
+def _get_collection():
+    """Builds the Chroma index once, the first time it is needed."""
+    global _collection
+    if _collection is not None:
+        return _collection
+    kb_dir = next((p for p in KB_LOCATIONS if p.is_dir()), None)
+    if kb_dir is None:
+        return None
+    files = sorted(kb_dir.glob("*.txt"))
+    if not files:
+        return None
+    client = chromadb.EphemeralClient()
+    collection = client.get_or_create_collection(name="it_kb")
+    collection.upsert(
+        ids=[f.name for f in files],
+        documents=[f.read_text(encoding="utf-8") for f in files],
+        metadatas=[{"source": f.name} for f in files],
+    )
+    _collection = collection
+    return _collection
+
+
+def search_knowledge_base(query: str) -> dict:
+    """Searches the company IT knowledge base for help articles about the user's issue.
+    Use this tool FIRST for any how-to or troubleshooting question
+    (for example VPN, password reset, or Outlook problems).
+
+    Args:
+        query: The user's issue in a few words, e.g. "vpn not connecting".
+
+    Returns:
+        A dict with a status and the best matching article(s).
+    """
+    collection = _get_collection()
+    if collection is None:
+        return {"status": "error", "message": "Knowledge base folder not found."}
+
+    res = collection.query(query_texts=[query], n_results=1)
+    articles = []
+    for doc, meta, dist in zip(res["documents"][0], res["metadatas"][0], res["distances"][0]):
+        if dist <= MAX_DISTANCE:
+            articles.append({"source": meta["source"], "content": doc, "distance": round(dist, 3)})
+
+    if not articles:
+        return {
+            "status": "not_found",
+            "message": "No matching article found in the knowledge base."
+        }
+    return {"status": "success", "articles": articles}
 
 
 # ---------- The agent ----------
