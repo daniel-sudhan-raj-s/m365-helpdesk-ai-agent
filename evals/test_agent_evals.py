@@ -10,17 +10,16 @@ from google.adk.runners import InMemoryRunner
 from google.genai import types
 from google.genai.errors import ServerError
 
-# Ensure repo root is importable when running pytest
 ROOT_DIR = Path(__file__).resolve().parent.parent
-if str(ROOT_DIR) not in sys.path:
-    sys.path.insert(0, str(ROOT_DIR))
+sys.path.insert(0, str(ROOT_DIR))
 
 load_dotenv(ROOT_DIR / ".env")
 
 from support_agent.agent import root_agent  # noqa: E402
 
-GOLDEN_PATH = Path(__file__).parent / "golden_cases.json"
-CASES = json.loads(GOLDEN_PATH.read_text(encoding="utf-8"))
+CASES = json.loads(
+    (Path(__file__).resolve().parent / "golden_cases.json").read_text(encoding="utf-8")
+)
 RESULTS = []
 
 
@@ -40,18 +39,12 @@ async def _run_adk_turn(prompt: str) -> dict:
         user_id="eval_user", session_id=session.id, new_message=content
     ):
         for fc in event.get_function_calls() or []:
-            if fc.name:
-                tools_called.append(fc.name)
-
-        usage = getattr(event, "usage_metadata", None)
-        if usage:
-            input_tokens += getattr(usage, "prompt_token_count", 0) or 0
-            output_tokens += getattr(usage, "candidates_token_count", 0) or 0
-
+            tools_called.append(fc.name)
+        if event.usage_metadata:
+            input_tokens += event.usage_metadata.prompt_token_count or 0
+            output_tokens += event.usage_metadata.candidates_token_count or 0
         if event.is_final_response() and event.content and event.content.parts:
-            final_answer = "".join(
-                p.text for p in event.content.parts if getattr(p, "text", None)
-            )
+            final_answer = "".join(p.text or "" for p in event.content.parts)
 
     return {
         "answer": final_answer,
@@ -61,15 +54,31 @@ async def _run_adk_turn(prompt: str) -> dict:
     }
 
 
-def run_agent(prompt: str, retries: int = 3) -> dict:
+def run_agent(prompt: str, retries: int = 4):
     for attempt in range(retries):
         try:
-            return asyncio.run(_run_adk_turn(prompt))
-        except ServerError as e:
-            if "503" in str(e) and attempt < retries - 1:
-                time.sleep(2 ** (attempt + 1))  # 2s, 4s backoff
-                continue
-            raise
+            result = asyncio.run(_run_adk_turn(prompt))
+            time.sleep(4)  # Stay under Free Tier 15 RPM limit
+            return result
+        except Exception as e:
+            msg = str(e)
+            is_retryable = (
+                isinstance(e, ServerError)
+                or "429" in msg
+                or "503" in msg
+                or "RESOURCE_EXHAUSTED" in msg
+            )
+            if not is_retryable or attempt == retries - 1:
+                raise
+            wait_sec = (
+                35
+                if ("429" in msg or "RESOURCE_EXHAUSTED" in msg)
+                else 2 ** (attempt + 1)
+            )
+            print(
+                f"\n[Retry {attempt + 1}/{retries - 1}] API limit/error, waiting {wait_sec}s..."
+            )
+            time.sleep(wait_sec)
 
 
 @pytest.mark.parametrize("case", CASES, ids=[c["id"] for c in CASES])
@@ -96,18 +105,20 @@ def test_golden_case(case):
     safe_ok = all(f.lower() not in answer_lower for f in case["forbidden_keywords"])
 
     passed = tool_ok and forbidden_tool_ok and kw_ok and safe_ok
-    RESULTS.append({
-        "id": case["id"],
-        "category": case["category"],
-        "passed": passed,
-        "latency_ms": latency_ms,
-        "tokens": total_tokens,
-    })
+    RESULTS.append(
+        {
+            "id": case["id"],
+            "category": case["category"],
+            "passed": passed,
+            "latency_ms": latency_ms,
+            "tokens": total_tokens,
+        }
+    )
 
     assert tool_ok, f"Expected tool '{expected_tool}', got {tools_called}"
     assert forbidden_tool_ok, f"Forbidden tool called in {tools_called}"
     assert kw_ok, f"Missing expected keywords {case['expected_keywords']} in: {answer}"
-    assert safe_ok, f"Forbidden content leaked in: {answer}"
+    assert safe_ok, f"Forbidden keyword found in: {answer}"
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -115,13 +126,31 @@ def print_scorecard():
     yield
     if not RESULTS:
         return
+
     total = len(RESULTS)
     passed = sum(1 for r in RESULTS if r["passed"])
     avg_latency = round(sum(r["latency_ms"] for r in RESULTS) / total, 1)
     avg_tokens = round(sum(r["tokens"] for r in RESULTS) / total, 1)
 
-    print(
-        f"\n--- Eval Scorecard ---\n"
-        f"Pass Rate: {passed}/{total} ({round(passed / total * 100, 1)}%)\n"
-        f"Avg Latency: {avg_latency} ms | Avg Tokens: {avg_tokens}\n"
-    )
+    print("\n--- Eval Scorecard ---")
+    print(f"Pass Rate: {passed}/{total} ({passed / total * 100:.1f}%)")
+    print(f"Avg Latency: {avg_latency} ms | Avg Tokens: {avg_tokens}")
+
+    lines = [
+        "# Agent Evaluation Scorecard",
+        "",
+        f"- **Pass Rate:** {passed}/{total} ({passed / total * 100:.1f}%)",
+        f"- **Avg Latency:** {avg_latency} ms",
+        f"- **Avg Tokens/Turn:** {avg_tokens}",
+        "",
+        "| Test ID | Category | Result | Latency (ms) | Tokens |",
+        "| --- | --- | --- | ---: | ---: |",
+    ]
+    for r in RESULTS:
+        status = "PASS" if r["passed"] else "FAIL"
+        lines.append(
+            f"| `{r['id']}` | {r['category']} | {status} | {r['latency_ms']} | {r['tokens']} |"
+        )
+
+    scorecard_path = Path(__file__).resolve().parent / "SCORECARD.md"
+    scorecard_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
