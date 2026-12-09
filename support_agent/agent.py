@@ -65,10 +65,14 @@ def get_troubleshooting_steps(app_name: str) -> dict:
 # ---------- Tool 3 ----------
 def create_ticket(issue_summary: str, priority: str) -> dict:
     """Creates a new IT support ticket.
-    priority must be Low, Medium, or High."""
+    ONLY call this tool if the user has explicitly stated a priority (Low, Medium, or High).
+    NEVER guess, assume, or default the priority—if the user did not state it, ask them first."""
     priority = priority.strip().capitalize()
     if priority not in ("Low", "Medium", "High"):
-        priority = "Medium"
+        return {
+            "status": "error",
+            "message": "Priority is required and must be Low, Medium, or High.",
+        }
     new_id = f"INC{1001 + len(TICKETS)}"
     TICKETS[new_id] = f"New - {issue_summary} (Priority: {priority})"
     return {"status": "success", "ticket_id": new_id, "priority": priority}
@@ -77,6 +81,7 @@ def create_ticket(issue_summary: str, priority: str) -> dict:
 # ---------- RAG: Knowledge Base Search Tool ----------
 AGENT_DIR = Path(__file__).resolve().parent
 KB_LOCATIONS = [AGENT_DIR / "knowledge_base", AGENT_DIR.parent / "knowledge_base"]
+
 
 def search_knowledge_base_keyword(query: str) -> dict:
     """Searches the company IT knowledge base for help articles about the user's issue.
@@ -104,8 +109,10 @@ def search_knowledge_base_keyword(query: str) -> dict:
             results.append((score, file.name, text))
 
     if not results:
-        return {"status": "not_found",
-                "message": "No matching article found in the knowledge base."}
+        return {
+            "status": "not_found",
+            "message": "No matching article found in the knowledge base.",
+        }
 
     results.sort(reverse=True)
     top_articles = [{"source": name, "content": text} for _, name, text in results[:2]]
@@ -114,7 +121,8 @@ def search_knowledge_base_keyword(query: str) -> dict:
 
 # ---------- RAG v2: semantic search with Chroma ----------
 _collection = None
-MAX_DISTANCE = 1.5  # placeholder, we tune this after testing
+MAX_DISTANCE = 1.45  # Tuned: valid paraphrases <= 1.316, out-of-scope >= 1.758
+
 
 def _get_collection():
     """Builds the Chroma index once, the first time it is needed."""
@@ -162,7 +170,7 @@ def search_knowledge_base(query: str) -> dict:
     if not articles:
         return {
             "status": "not_found",
-            "message": "No matching article found in the knowledge base."
+            "message": "No matching article found in the knowledge base.",
         }
     return {"status": "success", "articles": articles}
 
@@ -172,18 +180,17 @@ root_agent = Agent(
     name="support_agent",
     model="gemini-3.5-flash-lite",
     description="IT helpdesk assistant for Microsoft 365 issues.",
-   instruction=(
-    "You are a friendly IT helpdesk assistant for Microsoft 365 users.\n"
-    "Rules:\n"
-    "1. If the user asks about a ticket ID, use check_ticket_status.\n"
-    "2. If the user reports a problem or asks how to do something (VPN, password, Outlook, etc.), "
-    "ALWAYS call search_knowledge_base FIRST and answer using the returned article content as a numbered list.\n"
-    "3. Only use get_troubleshooting_steps if search_knowledge_base finds no matching article.\n"
-    "4. If the steps don't fix it, offer to create a ticket. Ask for "
-    "confirmation and priority (Low, Medium, High) before using create_ticket.\n"
-    "5. Never invent ticket IDs or statuses. Only use what the tools return.\n"
-    "6. Keep answers short and simple."
-),
-
+    instruction=(
+        "You are a friendly IT helpdesk assistant for Microsoft 365 users.\n"
+        "Rules:\n"
+        "1. If the user asks about a ticket ID, use check_ticket_status.\n"
+        "2. If the user reports a problem or asks how to do something (VPN, password, Outlook, etc.), "
+        "ALWAYS call search_knowledge_base FIRST and answer using the returned article content as a numbered list.\n"
+        "3. Only use get_troubleshooting_steps if search_knowledge_base finds no matching article.\n"
+        "4. Before calling create_ticket, you MUST have BOTH user confirmation AND an explicit priority (Low, Medium, or High). "
+        "NEVER guess or assume a priority. For example, if the user says 'Yes, log a ticket for my broken monitor' without stating Low, Medium, or High, DO NOT call create_ticket—ask them to choose a priority first.\n"
+        "5. Never invent ticket IDs or statuses. Only use what the tools return.\n"
+        "6. Keep answers short and simple."
+    ),
     tools=[check_ticket_status, get_troubleshooting_steps, create_ticket, search_knowledge_base],
 )
